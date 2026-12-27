@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -eu
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+arch=$(uname -m)
+mode=${1:-auto}
+if (($#)); then shift; fi
+if [[ $mode == auto ]]; then
+  case "$arch" in
+    aarch64) mode=controller ;;
+    x86_64) mode=host ;;
+    *) echo "Unsupported architecture: $arch" >&2; exit 1 ;;
+  esac
+fi
+case "$mode" in
+  host) app=host ;;
+  controller) app=keyboard ;;
+  *) echo "Usage: bin/open [host | controller [--preview]]" >&2; exit 1 ;;
+esac
+path="$here/libexec/$arch/$app"
+if [[ ! -x $path ]]; then echo "Missing $path. Build for $arch first." >&2; exit 1; fi
+if [[ $arch == aarch64 ]]; then
+  export QT_QUICK_BACKEND="${QT_QUICK_BACKEND:-software}"
+  export QV4_FORCE_INTERPRETER="${QV4_FORCE_INTERPRETER:-1}"
+  export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
+fi
+exec "$path" "$@"

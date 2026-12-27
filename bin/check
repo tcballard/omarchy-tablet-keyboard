@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Local read-only preflight. Does not start a receiver or send any input.
+set -euo pipefail
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
+arch=$(uname -m)
+mode=${1:-auto}
+if [[ $mode == auto ]]; then
+  case $arch in
+    aarch64) mode=controller ;;
+    x86_64) mode=host ;;
+    *) echo 'Unsupported CPU'; exit 1 ;;
+  esac
+fi
+case $mode in
+  controller) app=keyboard ;;
+  host) app=host ;;
+  *) echo 'Usage: bin/check [host | controller]'; exit 1 ;;
+esac
+binary="$here/libexec/$arch/$app"
+[[ -x $binary && -r $here/ui/Controller.qml ]] || { echo 'Missing build or UI'; exit 1; }
+printf 'Omarchy Keyboard 0.0.1 / %s / %s\n' "$mode" "$arch"
+fail=0
+libs=$(LC_ALL=C ldd "$binary") || exit 1
+if grep -E 'not found' <<< "$libs"; then fail=1; else echo 'Shared libraries resolved'; fi
+if [[ -z ${WAYLAND_DISPLAY:-} || -z ${XDG_RUNTIME_DIR:-} ]]; then
+  echo 'Run inside the graphical Wayland session.'; fail=1
+fi
+if [[ $mode == host ]]; then
+  [[ -x /usr/bin/openssl ]] || { echo 'OpenSSL executable missing'; fail=1; }
+  if ! timeout 2 hyprctl -j locked 2>/dev/null | grep -Eq '"locked"[[:space:]]*:[[:space:]]*false'; then
+    echo 'Unlocked Hyprland status unavailable. Sharing will refuse to start.'; fail=1
+  fi
+  if command -v wayland-info >/dev/null; then
+    caps=$(timeout 4 wayland-info || :)
+    for cap in zwp_virtual_keyboard_manager_v1 zwlr_virtual_pointer_manager_v1; do
+      grep -q "$cap" <<< "$caps" || { echo "Missing $cap"; fail=1; }
+    done
+  else echo 'Wayland input capabilities checked when you select Share.'; fi
+fi
+if command -v ip >/dev/null; then
+  echo 'Local IPv4 interfaces'
+  ip -br -4 address show up
+fi
+echo 'Check pairing and the Qt Quick UI on the target device.'
+exit "$fail"

@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd "$(dirname -- "${BASH_SOURCE[0]}")"
+id=io.github.tcballard.keyboard
+target="$HOME/.config/omarchy/plugins/$id"
+apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+entry="$apps/$id.desktop"
+if [[ -e $target || -L $target || -e $entry || -L $entry ]]; then
+  echo 'Preserving existing installation. See README.md.' >&2; exit 1
+fi
+case "$target" in
+  *[!a-zA-Z0-9_./+-]*) echo 'Unsupported home path for desktop launcher. Use bin/open.' >&2;exit 1;;
+esac
+arch=$(uname -m)
+case "$arch" in
+  x86_64) app=host ;;
+  aarch64) app=keyboard ;;
+  *) echo 'No native build for this architecture.' >&2;exit 1;;
+esac
+[[ -x libexec/$arch/$app ]] || { echo 'Build the application first.' >&2; exit 1; }
+mkdir -p "${target%/*}" "$apps"
+mkdir "$target"
+cp -R ui bin manifest.json Service.qml BarWidget.qml LICENSE "$target/"
+mkdir -p "$target/libexec/$arch"
+cp "libexec/$arch/$app" "$target/libexec/$arch/"
+if [[ $arch == x86_64 && -x libexec/$arch/keyboard ]]; then
+  cp "libexec/$arch/keyboard" "$target/libexec/$arch/"
+fi
+set -C
+cat > "$entry" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Omarchy Keyboard
+Comment=Local touch keyboard and trackpad
+Exec="$target/bin/open"
+Icon=input-keyboard
+Terminal=false
+Categories=Utility;
+DESKTOP
+printf 'Installed under %s\nLaunch Omarchy Keyboard from the app menu. Plugin activation is optional.\n' "$target"

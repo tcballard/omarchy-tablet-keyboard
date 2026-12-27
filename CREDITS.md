@@ -1,11 +1,9 @@
 # Credits and provenance
 
-Original starter; no external product inspiration has been declared. Add prominent credit here when adapting an existing project.
+Tom Ballard developed the Drawer Project to reuse older devices with [Orchard Linux](https://github.com/OrchardLinux). Omarchy Keyboard is licensed under [GPL-2.0-or-later](LICENSE).
 
-Template authorship: Tom Ballard, 2026, MIT. Preserve this attribution when adapting the starter.
-Project author: Tom Ballard.
-
-- plugin conventions: [build-omarchy-plugins](https://github.com/tcballard/build-omarchy-plugins).
-- Community badge artwork: [omarchy-badges](https://github.com/tcballard/omarchy-badges), pinned to 75975e5b5bf75e7ede3764bcd2950046f7abfe2c. No badge artwork is bundled.
-
-No third-party wallpapers, screenshots or product logos are bundled. Record source URLs, creator, licence and redistribution permission for any added assets. Crediting an inspiration does not grant permission to copy its code or artwork.
+- [Omarchy Plugin Starter](https://github.com/tcballard/omarchy-plugin-template) by Tom Ballard, 2026. The starter infrastructure retains its [MIT notice](LICENSE.starter).
+- [Build Omarchy Plugins](https://github.com/tcballard/build-omarchy-plugins) provided the plugin conventions. The README uses the pinned [Omarchy badge](https://github.com/tcballard/omarchy-badges).
+- [Omarchy A](https://github.com/OrchardLinux/omarchy-a) supplied the Omarchy logo in boot/artwork/omarchy-logo.svg. See ui/omarchy.svg and the theme-aware drawing in ui/Mark.qml.
+- The Wayland protocol descriptions are from [wlroots](https://github.com/swaywm/wlroots/tree/master/protocol). Their copyright and permission notices are in the XML files.
+- The keyboard is an original Qt Quick implementation of a compact UK desktop layout. Captures show this implementation running in the software lab.

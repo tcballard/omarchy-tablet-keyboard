@@ -4,3 +4,10 @@
 *.pkg.tar.zst
 /pkgbuilds/*/src/
 /pkgbuilds/*/pkg/
+/out/
+/libexec/*/*.moc
+/libexec/*/*.o
+/libexec/*/*.h
+/libexec/*/*.c
+/libexec/*/test-*
+__pycache__/
