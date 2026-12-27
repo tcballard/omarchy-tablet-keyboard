@@ -3,13 +3,13 @@
   "templateVersion": "0.1.0",
   "kind": "plugin",
   "owner": "tcballard",
-  "repo": "omarchy-plugin-template",
-  "slug": "omarchy-plugin-starter",
-  "name": "Omarchy Plugin Starter",
+  "repo": "omarchy-tablet-keyboard",
+  "slug": "omarchy-tablet-keyboard",
+  "name": "Omarchy Keyboard",
   "author": "Tom Ballard",
-  "id": "io.github.tcballard.plugin_starter",
-  "description": "A small Quattro bar widget to extend into your own plugin.",
+  "id": "io.github.tcballard.keyboard",
+  "description": "Pair a touch keyboard and trackpad with your desktop over the local network.",
   "year": "2026",
   "inspiration": "",
-  "initialized": false
+  "initialized": true
 }

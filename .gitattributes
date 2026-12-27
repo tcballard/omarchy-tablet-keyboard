@@ -1,1 +1,4 @@
 * text=auto eol=lf
+/libexec/*/keyboard binary
+/libexec/*/host binary
+*.png binary

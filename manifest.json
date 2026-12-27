@@ -1,20 +1,18 @@
 {
   "schemaVersion": 1,
-  "id": "io.github.tcballard.plugin_starter",
-  "name": "Omarchy Plugin Starter",
-  "version": "0.1.0",
+  "id": "io.github.tcballard.keyboard",
+  "name": "Omarchy Keyboard",
+  "version": "0.0.1",
   "author": "Tom Ballard",
-  "license": "MIT",
-  "description": "A small Quattro bar widget to extend into your own plugin.",
-  "kinds": ["bar-widget"],
-  "entryPoints": {"barWidget": "StarterWidget.qml"},
+  "license": "GPL-2.0-or-later",
+  "description": "Pair a touch keyboard and trackpad with your desktop over the local network.",
+  "kinds": ["service", "bar-widget"],
+  "entryPoints": {"service": "Service.qml", "barWidget": "BarWidget.qml"},
   "barWidget": {
-    "displayName": "Omarchy Plugin Starter",
-    "description": "A small Quattro bar widget to extend into your own plugin.",
-    "category": "Other",
+    "displayName": "Keyboard",
+    "description": "Open Omarchy Keyboard",
+    "category": "Tools",
     "allowMultiple": false,
-    "defaultSection": "right",
-    "defaults": {},
-    "schema": []
+    "defaultSection": "right"
   }
 }

@@ -1,9 +1,9 @@
-# Architecture
+# Omarchy Keyboard
 
-StarterWidget.qml owns a per-instance, in-memory toggle. It uses the host BarWidget and WidgetButton APIs and follows the host bar orientation. The manifest declares only the implemented bar-widget kind.
+The service owns a single child process. The optional bar button calls the drawerkeyboard IPC target. Opening the app starts a local window. Only Share can start listening. The standalone launcher can run without Quickshell.
 
-No files, network requests, background processes, global configuration or installation hooks are used. Destroying the widget releases its state. Keep process-wide work in an explicit service if the feature later needs one, and document ownership and shutdown before adding it.
+- On aarch64 the native Qt Quick controller translates contacts into key edges, relative motion and scroll events. The UI follows the paired host's theme.
+- On x86-64 the receiver checks the Hyprland session and exposes one encrypted session bound to a private IPv4 address. The Wayland client owns the virtual keyboard and pointer.
+- Session credentials are ephemeral. No existing Omarchy plugin database or pairing is read or changed.
 
-The starter only renders fixed symbols and fixed tooltip strings. For external text, use explicit Text.PlainText content items, including nested delegates and preview buttons. Do not rely on Qt AutoText.
-
-Node is a development dependency for portable checks; it is not used by the runtime widget. Workbench registration and command trust remain explicit user actions.
+See [session design](docs/SESSION.md) for the trust model, disconnect policy and protocol. See [validation](docs/VALIDATION.md) for what has been tested.
