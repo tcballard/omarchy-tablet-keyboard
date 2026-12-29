@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "common.h"
+#include "backend.h"
 #include <QQuickItem>
 #include <QTouchEvent>
 #include <QMouseEvent>
+#include <algorithm>
+#include <deque>
 
 // Grab a whole touch sequence. Qt must not synthesise a mouse click from it.
 class TouchSurface : public QQuickItem {
@@ -50,20 +53,56 @@ public:
     QTimer timer,retry;
     QByteArray pin,token;
     int failures=0;
-    unsigned seq=0;
-    qint64 last=0;
+    wire::Sender backend;
+    // Optional aggregate telemetry for a normal paired session. No input data.
+    bool measure=false;
+    QElapsedTimer elapsed;
+    std::deque<qint64> probes;
+    QList<qint64> samples;
+    qint64 cpuStart=0;
+    static qint64 cpuNs() {
+        timespec t{};
+        clock_gettime(CLOCK_PROCESS_CPUTIME_ID,&t);
+        return qint64(t.tv_sec)*1000000000+t.tv_nsec;
+    }
+    void acknowledge(){
+        if(!measure || probes.empty()) return;
+        samples.append(elapsed.nsecsElapsed()-probes.front());
+        probes.pop_front();
+        if(samples.size()!=256) return;
+        auto wall=elapsed.nsecsElapsed()-windowStart;
+        auto cpu=cpuNs()-cpuStart;
+        std::sort(samples.begin(),samples.end());
+        QFile status("/proc/self/status");
+        QByteArray rss="unavailable";
+        if(status.open(QIODevice::ReadOnly)){
+            for(auto line:status.readAll().split('\n'))
+                if(line.startsWith("VmRSS:")) rss=line.mid(6).trimmed();
+        }
+        qInfo().nospace()<<"256 heartbeats: median_ms="<<(samples[127]+samples[128])/2e6
+                         <<" p95_ms="<<samples[243]/1e6<<" cpu_pct="<<100.0*cpu/qMax<qint64>(1,wall)
+                         <<" rss="<<rss;
+        samples.clear();
+        cpuStart=cpuNs();
+        // Keep the timer running for any probes still in flight.
+        windowStart=elapsed.nsecsElapsed();
+    }
+    qint64 windowStart=0;
     Client(){
         timer.setInterval(65);
         timer.setTimerType(Qt::PreciseTimer);
         retry.setSingleShot(true);
         connect(&retry,&QTimer::timeout,this,&Client::dial);
         connect(&timer,&QTimer::timeout,this,[this]{
-            if(clockMs()-last>650) {drop();return;}
+            if(measure && stage=="live") probes.push_back(elapsed.nsecsElapsed());
             send("h",0,0);
         });
     }
     void closeLink(){
         timer.stop(); retry.stop();
+        if(measure && stage=="live")
+            qInfo()<<"session closed, outstanding heartbeats"<<probes.size()<<"partial samples"<<samples.size();
+        probes.clear(); samples.clear();
         if(sock){
             sock->disconnect(this);
             sock->abort(); sock->deleteLater();sock=nullptr;
@@ -81,10 +120,11 @@ public:
     }
     void drop(){
         closeLink();
-        if(!token.isEmpty() && failures<5){
+        int delay=token.isEmpty() ? 0 : backend.retry(failures,QRandomGenerator::global()->bounded(151));
+        if(delay>0){
             stage="retry"; info="Lift all fingers before resuming.";
             emit reset(); emit changed();
-            retry.start(300*(1<<failures++)+QRandomGenerator::global()->bounded(151)); return;
+            ++failures; retry.start(delay); return;
         }
         clear("Connection closed. Check sharing on the computer.");
     }
@@ -137,27 +177,27 @@ public:
             auto line=sock->readLine(150);
             if(!line.endsWith('\n')) return clear("Invalid reply");
             line.chop(1);
-            auto parts=line.split(' ');
-            auto valid=[](QByteArray p){
-                return p=="-"||QRegularExpression("^[a-fA-F0-9]{18}$").match(QString::fromLatin1(p)).hasMatch();
-            };
-            if(stage=="auth"&&parts.size()==3&&parts[0]=="ready"&&valid(parts[2])&&
-                    QRegularExpression("^[a-f0-9]{64}$").match(QString::fromLatin1(parts[1])).hasMatch()){
-                token=parts[1]; colours=QString::fromLatin1(parts[2]); stage="live"; info.clear();
-                seq=0; last=clockMs(); timer.start(); emit reset(); emit changed();
+            if(stage!="auth" && stage!="live") return clear("Unexpected host message");
+            switch(backend.reply(clockMs(),stage=="auth",line)){
+            case wire::Sender::Ready:
+                token=line.mid(6,64); colours=QString::fromLatin1(line.mid(71));
+                stage="live"; info.clear();
+                if(measure){ elapsed.start(); windowStart=0; cpuStart=cpuNs(); }
+                timer.start(); emit reset(); emit changed();
                 QTimer::singleShot(5000,sock,[this]{if(stage=="live")failures=0;});
-            }else if(stage=="live"&&line=="ok") last=clockMs();
-            else if(stage=="live"&&parts.size()==2&&parts[0]=="theme"&&valid(parts[1])){
-                colours=QString::fromLatin1(parts[1]); emit changed();
-            }else return clear("Unexpected host message");
+                break;
+            case wire::Sender::Ack: acknowledge(); break;
+            case wire::Sender::Theme:
+                colours=QString::fromLatin1(line.mid(6)); emit changed(); break;
+            default: return clear("Unexpected host message");
+            }
         }
         if(sock && sock->bytesAvailable()>148) clear("Invalid reply");
     }
     Q_INVOKABLE void send(QString op,int a,int b){
         if(!sock || stage!="live")return;
-        if(sock->bytesToWrite()>2048 || clockMs()-last>650) return drop();
-        auto bytes=QByteArray::number(++seq)+" "+op.toLatin1()+" "+QByteArray::number(a)+" "+QByteArray::number(b)+"\n";
-        if(sock->write(bytes)!=bytes.size())drop();
+        if(!backend.send(clockMs(),sock->bytesToWrite(),op,a,b,
+                         [this](const char *p,qint64 n){return sock->write(p,n)==n;})) drop();
     }
 signals:
     void changed();
@@ -170,6 +210,7 @@ int main(int argc,char **argv){
     QGuiApplication app(argc,argv);
     qmlRegisterType<TouchSurface>("Keyboard",1,0,"TouchSurface");
     Client client;
+    client.measure=app.arguments().contains("--metrics");
     const bool preview=app.arguments().contains("--preview");
     if(preview)client.stage="preview";
     QQmlApplicationEngine engine;

@@ -62,3 +62,21 @@ test('integrity of the distributed runtime',()=>{
     assert(fs.statSync(root+'/'+p).mode&0o111);
   }
 });
+
+test('tablet comparison ships both ARM64 controllers with verified inputs',()=>{
+  const sums=text('ab/SHA256SUMS').trim().split('\n');
+  for(const line of sums){
+    const [digest,p]=line.split('  ');
+    assert.equal(hash(file(p)),digest,p);
+  }
+  for(const name of ['blood','fast']){
+    for(const tool of ['wire-test','keyboard']){
+      const p='ab/'+name+'/'+tool, b=file(p);
+      assert(sums.some(line=>line.endsWith('  '+p)));
+      assert.equal(b.readUInt16LE(18),183);
+      assert(fs.statSync(root+'/'+p).mode&0o111);
+      assert(!b.includes('TEST_LOCK')&&!b.includes('LAB_CODE')&&!b.includes('libQt6Test'));
+    }
+  }
+  assert(fs.statSync(root+'/ab/run').mode&0o111);
+});
