@@ -1,0 +1,38 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# This directory and ui/ are installed together, outside the normal plugin.
+set -eu
+export LC_ALL=C
+cd "$(dirname "$0")/.."
+case "${1:-}" in
+  verify) exec sha256sum -c ab/SHA256SUMS ;;
+  bench)
+    # Alternate in ABBA blocks. Validate the full 64-bit checksum as text.
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    for name in blood fast; do "./ab/$name/wire-test"; done
+    for block in 1 2 3 4 5 6; do
+      for name in blood fast fast blood; do
+        result=$("./ab/$name/wire-test" --bench)
+        printf '%s %s\n' "$name" "$result" >> "$tmp/samples"
+      done
+    done
+    cat "$tmp/samples"
+    awk 'NR==1 {key="x"$4} NF!=4 || ("x"$4)!=key {exit 1} END {if(NR!=24) exit 1}' "$tmp/samples" ||
+      { echo 'Mismatched or incomplete event streams' >&2; exit 1; }
+    for name in blood fast; do
+      for field in 2 3; do
+        awk -v n="$name" -v col="$field" '$1==n {print $col}' "$tmp/samples" | sort -n |
+          awk -v n="$name" -v col="$field" 'NR==6 {a=$1} NR==7 {print n, (col==2?"median ns/event":"median peak KiB"), (a+$1)/2}'
+      done
+    done
+    ;;
+  blood|fast)
+    export QT_QUICK_BACKEND="${QT_QUICK_BACKEND:-software}"
+    export QV4_FORCE_INTERPRETER="${QV4_FORCE_INTERPRETER:-1}"
+    export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland}"
+    echo "Controller $1, aggregate metrics every 256 heartbeat replies" >&2
+    exec "./ab/$1/keyboard" --metrics
+    ;;
+  *) echo 'Usage: ./ab/run verify | bench | blood | fast' >&2; exit 2 ;;
+esac

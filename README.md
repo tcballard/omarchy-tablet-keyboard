@@ -6,6 +6,8 @@
 
 **v0.0.1 · Hardware testing pending.** An emulated ARM64 controller typed into a headless x86-64 Wayland session over loopback. The physical iPad mini 4, Wi-Fi, XPS and live Omarchy plugin remain unverified.
 
+[Compare the Blood and optimised C++ controllers on an iPad](docs/IPAD-BENCH.md). Both ARM64 builds are included under ab/ for side-by-side testing.
+
 ![Tokyo Night keyboard with integrated trackpad captured from the ARM64 controller under QEMU](docs/captures/Keyboard-Hybrid.png)
 
 Built for Tom Ballard’s Drawer Project with [Orchard Linux](https://github.com/OrchardLinux) and the [Omarchy plugin starter](https://github.com/tcballard/omarchy-plugin-template). [Credits and licences](CREDITS.md).

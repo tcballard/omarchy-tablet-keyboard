@@ -2,7 +2,7 @@
 import os, pathlib, socket, ssl, subprocess as sp, tempfile, time, signal, select
 
 root = pathlib.Path(__file__).resolve().parents[1]
-binaries = root / "libexec" / os.uname().machine
+binaries = root / os.environ.get("KEYBOARD_TEST_DIR", "libexec/" + os.uname().machine)
 with tempfile.TemporaryDirectory(prefix="keyboard-") as tmp:
     home = pathlib.Path(tmp)
     theme = home/".local/state/omarchy/current/theme/colors.toml"

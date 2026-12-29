@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Caller supplies monotonic boot times, lock status and TLS-protected lines.
+// Reply kinds: 1 ready, 2 heartbeat acknowledgement, 3 palette.
+priv fn starts(line: [u8], prefix: str) -> bool {
+    if line.len() < prefix.len() { return false }
+    for i in 0..prefix.len() {
+        if line[i] != prefix.byte(i) { return false }
+    }
+    true
+}
+
+priv fn hex(line: [u8], upper: bool) -> bool {
+    for c in line {
+        if (c < '0' || c > '9') && (c < 'a' || c > 'f') &&
+            (!upper || c < 'A' || c > 'F') { return false }
+    }
+    true
+}
+
+priv fn palette(line: [u8]) -> bool {
+    (line.len() == 1 && line[0] == '-') || (line.len() == 18 && hex(line, true))
+}
+
+@export("kb_reply")
+pub fn reply(mut tx: KbSender, now: i64, auth: bool, line: [u8]) -> i32 {
+    if auth {
+        if !starts(line, "ready ") || line.len() < 72 || line[70] != ' ' ||
+            !hex(line[6..70], false) || !palette(line[71..line.len()]) { return 0 }
+        tx.sequence = 0
+        tx.last = now
+        return 1
+    }
+    if line.len() == 2 && starts(line, "ok") {
+        tx.last = now
+        return 2
+    }
+    if starts(line, "theme ") && palette(line[6..line.len()]) { return 3 }
+    0
+}
+
+// A new transport starts a new input stream, including on resume.
+@export("kb_admit")
+pub fn admit(mut rx: KbReceiver, now: i64, resume: bool, line: [u8], secret: [u8]) -> i32 {
+    let prefix = if resume { "resume " } else { "pair " }
+    let size: u64 = if resume { 64 } else { 8 }
+    if secret.len() != size || line.len() != prefix.len() + size ||
+        !starts(line, prefix) { return 0 }
+    for i in 0..size {
+        if line[prefix.len() + i] != secret[i] { return 0 }
+    }
+    rx.expected = 1
+    rx.rate = 0
+    rx.seen = now
+    rx.bucket = now
+    1
+}
+
+// 0 stop, 1 continue, 2 release and wait for resume, 3 pairing expired.
+@export("kb_tick")
+pub fn tick(rx: KbReceiver, now: i64, start: i64, previous: i64,
+            deadline: i64, live: bool, unlocked: bool) -> i32 {
+    if !unlocked || now < previous || now - previous > 1200 ||
+        now < start || now - start >= 28800000 { return 0 }
+    if !live && now >= deadline { return 3 }
+    if live && (now < rx.seen || now - rx.seen > 280) { return 2 }
+    1
+}
+
+@export("kb_retry")
+pub fn retry(failures: i32, jitter: i32) -> i32 {
+    if failures < 0 || failures >= 5 || jitter < 0 || jitter > 150 { return 0 }
+    let delay: i32 = 300
+    for _ in 0..failures { delay *= 2 }
+    delay + jitter
+}

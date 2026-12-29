@@ -7,3 +7,5 @@ Tom Ballard developed the Drawer Project to reuse older devices with [Orchard Li
 - [Omarchy A](https://github.com/OrchardLinux/omarchy-a) supplied the Omarchy logo in boot/artwork/omarchy-logo.svg. See ui/omarchy.svg and the theme-aware drawing in ui/Mark.qml.
 - The Wayland protocol descriptions are from [wlroots](https://github.com/swaywm/wlroots/tree/master/protocol). Their copyright and permission notices are in the XML files.
 - The keyboard is an original Qt Quick implementation of a compact UK desktop layout. Captures show this implementation running in the software lab.
+
+- [Blood 0.0.26](https://github.com/anomalyco/blood/releases/tag/v0.0.26) supplies the embedded runtime for the experimental Blood builds. See [licence](ab/notices/LICENSE) and [third-party notices](ab/notices/THIRD-PARTY-NOTICES.md).

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "common.h"
+#include "backend.h"
 #include <unistd.h>
 extern "C" {
 int input_open();
@@ -44,10 +45,9 @@ public:
     QSslSocket *live=nullptr;
     QSocketNotifier *watch=nullptr;
     QTimer timer;
-    qint64 startTime=0,seen=0,deadline=0,lastCheck=0,lastTheme=0;
-    unsigned expected=0;
-    int bad=0,rate=0;
-    qint64 bucket=0;
+    qint64 startTime=0,deadline=0,lastCheck=0,lastTheme=0;
+    wire::Receiver backend;
+    int bad=0;
     QSet<QSslSocket*> pending;
     Host() {
         palette=theme();
@@ -146,7 +146,7 @@ public:
     void read(QSslSocket *s){
         if(s->bytesAvailable()>4096) return lost(s);
         qint64 now=clockMs();
-        if(live==s && now-seen>280) return lost(s);
+        if(live==s && now-backend.rx.seen>280) return lost(s);
         if(!unlocked()) return end("Session locked or lock status unavailable.");
         while(s->canReadLine()){
             auto line=s->readLine(128);
@@ -154,9 +154,9 @@ public:
             line.chop(1);
             if(pending.contains(s)){
                 if(live || now>=deadline || s->bytesAvailable()) return lost(s);
-                bool first=stage=="pair" && !code.isEmpty() && line=="pair "+code.toLatin1();
-                bool resume=stage=="waiting" && !token.isEmpty() && line=="resume "+token;
-                if(!first&&!resume){
+                const bool first=stage=="pair";
+                if((!first && stage!="waiting") ||
+                   !backend.admit(now,!first,line,first ? code.toLatin1() : token)){
                     lost(s);
                     if(++bad>=5) end("Too many failed attempts. Start a fresh session.");
                     return;
@@ -168,36 +168,32 @@ public:
                 const auto others=pending;
                 for(auto candidate:others) lost(candidate);
                 live=s; code.clear(); peer=s->peerAddress().toString();
-                stage="live"; expected=1; seen=bucket=now; rate=0;
+                stage="live";
                 s->write("ready "+token+" "+(palette.isEmpty()?QByteArray("-"):palette)+"\n");
                 emit changed(); return;
             }
             if(s!=live) return lost(s);
-            if(now-bucket>=1000) { bucket=now; rate=0; }
-            if(++rate>400) return lost(s);
-            const auto parts=line.split(' ');
-            if(parts.size()!=4 || parts[0]!=QByteArray::number(expected++) || parts[1].size()!=1) return lost(s);
-            bool okA=false,okB=false;
-            int a=parts[2].toInt(&okA), b=parts[3].toInt(&okB);
-            if(!okA||!okB) return lost(s);
-            char op=parts[1].at(0);
+            int a=0,b=0;
+            const char op=backend.decode(now,line,a,b);
+            if(!op) return lost(s);
             if(op=='h' && !a && !b){
                 if(s->bytesToWrite()>1024) return lost(s);
                 s->write("ok\n");
             } else if(op=='r' && !a && !b) input_clear();
             else if(op=='q' && !a && !b) return end("Keyboard disconnected");
             else if(!input_event_send(op,a,b)) return lost(s);
-            seen=now;
         }
         if(s->bytesAvailable()>126) lost(s);
     }
     void tick(){
         auto now=clockMs();
-        if(now-lastCheck>1200 || now-startTime>=8*3600000LL) return end("Session expired");
+        const bool active=unlocked();
+        auto action=backend.tick(now,startTime,lastCheck,deadline,live!=nullptr,active);
         lastCheck=now;
-        if(!unlocked()) return end("Sharing stopped. Check desktop lock status.");
-        if(!live && now>=deadline) return end("Connection expired. Share again to pair.");
-        if(live && now-seen>280) lost(live);
+        if(!active) return end("Sharing stopped. Check desktop lock status.");
+        if(action==wire::Receiver::Stop) return end("Session expired");
+        if(action==wire::Receiver::Expired) return end("Connection expired. Share again to pair.");
+        if(action==wire::Receiver::Release) lost(live);
         if(now-lastTheme>1400){
             lastTheme=now;
             auto v=theme();

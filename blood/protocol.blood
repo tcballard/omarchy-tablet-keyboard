@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Flat, caller-owned state. A zero result always refuses the operation.
+@repr(C) @derive(Copy)
+pub struct KbReceiver {
+    pub expected: u32
+    pub rate: u32
+    pub bucket: i64
+    pub seen: i64
+}
+
+@repr(C) @derive(Copy)
+pub struct KbSender {
+    pub sequence: u32
+    pub last: i64
+}
+
+priv fn valid(op: u8, a: i32, b: i32) -> bool {
+    let edge = b == 0 || b == 1
+    match op {
+        'k' => edge && ((a >= 1 && a <= 68) || (a >= 86 && a <= 88) ||
+            a == 97 || a == 100 || (a >= 102 && a <= 111) || a == 125)
+        'b' => edge && (a == 0 || a == 1)
+        'm' | 's' => a >= -2048 && a <= 2048 && b >= -2048 && b <= 2048
+        'h' | 'r' | 'q' => a == 0 && b == 0
+        _ => false
+    }
+}
+
+// Read exactly one canonical signed decimal. Bound before multiplication.
+priv fn number(line: [u8], mut pos: u64, limit: i64) -> i64 {
+    let minus = pos < line.len() && line[pos] == '-'
+    if minus { pos += 1 }
+    let start = pos
+    let value: i64 = 0
+    while pos < line.len() {
+        let c = line[pos]
+        if c < '0' || c > '9' { break }
+        value = value * 10 + (c - 48).to_i64()
+        if value > limit { return -1_000_000 }
+        pos += 1
+    }
+    if pos == start || (line[start] == '0' && (minus || pos > start + 1)) {
+        return -1_000_000
+    }
+    if minus { -value } else { value }
+}
+
+@export("kb_decode")
+pub fn decode(mut rx: KbReceiver, now: i64, line: [u8], mut x: i32, mut y: i32) -> u8 {
+    if line.len() < 7 || line.len() > 126 || now < rx.seen || now - rx.seen > 280 ||
+        rx.expected == 0 || rx.expected == std.u32.MAX { return 0 }
+    let reset = now - rx.bucket >= 1000
+    if !reset && rx.rate >= 400 { return 0 }
+    let p: u64 = 0
+    let seq = number(line, mut p, 4294967295)
+    if seq != rx.expected.to_i64() || p + 3 >= line.len() ||
+        line[p] != ' ' || line[p + 2] != ' ' { return 0 }
+    let op = line[p + 1]
+    p += 3
+    let a = number(line, mut p, 2048)
+    if p >= line.len() || line[p] != ' ' { return 0 }
+    p += 1
+    let b = number(line, mut p, 2048)
+    if p != line.len() || !valid(op, a.to_i32(), b.to_i32()) { return 0 }
+    if reset {
+        rx.bucket = now
+        rx.rate = 0
+    }
+    rx.rate += 1
+    rx.expected += 1
+    rx.seen = now
+    x = a.to_i32()
+    y = b.to_i32()
+    op
+}
+
+// Decimal writer for a 32-byte caller buffer. Magnitudes are bounded by
+// valid() and the sequence counter. No heap storage on the event path.
+priv fn put(mut buf: [u8], pos: u64, value: i64) -> u64 {
+    let n = if value < 0 { -value } else { value }
+    let end = pos
+    if value < 0 {
+        buf[end] = '-'
+        end += 1
+    }
+    let begin = end
+    loop {
+        buf[end] = (48 + n % 10).to_u8()
+        end += 1
+        n /= 10
+        if n == 0 { break }
+    }
+    let left = begin
+    let right = end - 1
+    while left < right {
+        let tmp = buf[left]
+        buf[left] = buf[right]
+        buf[right] = tmp
+        left += 1
+        right -= 1
+    }
+    end
+}
+
+@export("kb_encode")
+pub fn encode(mut tx: KbSender, now: i64, queued: i64, op: u8, a: i32, b: i32, mut buf: [u8]) -> i32 {
+    if buf.len() < 32 || now < tx.last || now - tx.last > 650 || queued > 2048 ||
+        queued < 0 || tx.sequence >= std.u32.MAX - 1 || !valid(op, a, b) { return 0 }
+    let next = tx.sequence + 1
+    let p = put(mut buf, 0, next.to_i64())
+    buf[p] = ' '
+    buf[p + 1] = op
+    buf[p + 2] = ' '
+    p = put(mut buf, p + 3, a.to_i64())
+    buf[p] = ' '
+    p = put(mut buf, p + 1, b.to_i64())
+    buf[p] = '\n'
+    tx.sequence = next
+    (p + 1).to_i32()
+}

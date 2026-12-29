@@ -1,6 +1,7 @@
 #define KEYBOARD_TEST
 #include "../native/keyboard.cpp"
 #include <QtTest/QTest>
+#include <algorithm>
 static QQuickItem *findItem(QQuickItem* item,const QString&name){
     if(item->objectName()==name)return item;
     for(auto child:item->childItems())if(auto found=findItem(child,name))return found;
@@ -92,6 +93,37 @@ void labClient(Client& c, QQmlApplicationEngine &e){
             themeFile.close();
             if(!QTest::qWaitFor([&]{return c.colours=="f5f2ed302f4211695a";},3500))qFatal("theme sync");
             snap("Light");
+        }
+        if(qEnvironmentVariableIsSet("LAB_RTT")){
+            // Isolate one heartbeat at a time. Client::read is connected
+            // before our observer. Theme pushes do not advance tx.last.
+            c.timer.stop();
+            QTest::qWait(40);
+            QList<qint64> samples;
+            for(int i=0;i<272;i++){
+                QTest::qWait(6);
+                if(c.stage!="live")qFatal("lost session before probe");
+                auto previous=c.backend.tx.last;
+                QEventLoop loop;
+                QElapsedTimer clock;
+                qint64 elapsed=0;
+                QObject::connect(c.sock,&QSslSocket::readyRead,&loop,[&]{
+                    if(c.backend.tx.last!=previous){
+                        elapsed=clock.nsecsElapsed();
+                        loop.quit();
+                    }
+                });
+                QTimer::singleShot(250,&loop,&QEventLoop::quit);
+                clock.start();
+                c.send("h",0,0);
+                loop.exec();
+                if(!elapsed || c.stage!="live")qFatal("no probe acknowledgement");
+                if(i>=16)samples.append(elapsed);
+            }
+            std::sort(samples.begin(),samples.end());
+            qInfo()<<"heartbeat RTT (us), n=256, median"
+                   <<(samples[127]+samples[128])/2000.0<<"p95"<<samples[243]/1000.0;
+            c.timer.start();
         }
         auto old=c.token;
         c.send("k",29,1); c.send("b",0,1);
